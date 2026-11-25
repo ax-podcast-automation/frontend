@@ -1,0 +1,32 @@
+.source-order-region { width: min(100%, 800px); }
+.source-order-list { display: flex; flex-direction: column; gap: 12px; }
+.order-source-card { position: relative; min-width: 0; height: 60px; border: 1px solid rgb(217 217 217 / 80%); border-radius: 10px; background: #fff; }
+.order-source-card.is-dragging { z-index: 5; border-color: #c4cad4; background: #f8f9fb; box-shadow: 0 4px 12px rgb(23 37 84 / 8%); }
+.order-drag-handle { position: absolute; left: 4px; top: 7px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 8px; cursor: grab; touch-action: none; }
+.order-drag-handle:active { cursor: grabbing; }
+.order-drag-handle:focus-visible { outline-color: var(--color-creation); outline-offset: -2px; }
+.order-drag-handle img, .order-source-icon img { max-width: none; }
+.order-source-number { position: absolute; left: 40px; top: 23px; font-size: 10px; font-weight: 500; line-height: 12px; color: #868686; pointer-events: none; }
+.order-source-icon { position: absolute; left: 69px; top: 17px; display: flex; align-items: center; height: 25px; }
+.order-source-icon > span { color: var(--color-brand); font-size: 8px; }
+.order-source-description { position: absolute; left: 106px; right: 52px; top: 16px; min-width: 0; }
+.order-source-name { font-size: 10px; line-height: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.order-source-meta { font-size: 8px; line-height: 12px; color: #868686; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.order-source-remove { position: absolute; right: 4px; top: 7px; width: 44px; height: 44px; border-radius: 8px; color: #868686; font-size: 12px; }
+.order-source-card--article .order-source-description { inset: 0 52px 0 71px; display: flex; align-items: center; }
+.order-source-card--article .order-source-name { font-size: 12px; line-height: 15px; }
+.order-source-card--article .order-source-remove { top: 2px; }
+.order-footer { justify-content: space-between; gap: 1rem; }
+@media (max-width: 767px) {
+  .order-source-card { height: 72px; }
+  .order-drag-handle, .order-source-remove { top: 13px; }
+  .order-source-card--article .order-source-remove { top: 13px; }
+  .order-source-number { top: 29px; }
+  .order-source-icon { left: 61px; top: 23px; }
+  .order-source-description { left: 98px; top: 18px; }
+  .order-source-name { font-size: 13px; line-height: 20px; }
+  .order-source-card--article .order-source-name { font-size: 13px; line-height: 20px; }
+  .order-source-meta { font-size: 11px; line-height: 16px; }
+  .order-footer .creation-next { width: min(140px, 45%); }
+}
+@media (prefers-reduced-motion: reduce) { .order-source-card { transition: none !important; } }
