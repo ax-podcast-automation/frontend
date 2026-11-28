@@ -4,13 +4,16 @@ import { createApiGenerationService } from '../src/features/podcast/services/api
 
 const runId = '550e8400-e29b-41d4-a716-446655440002'
 const path = '/api/podcasts/' + runId
+const sessionPath = '/api/podcasts/session/'
+const csrfToken = 'test-csrf-token'
 const articles = [
   { id: 'second', kind: 'article', name: '두 번째 기사', body: '본문', publishedDate: '2026-11-20', broadcastDate: '2026-11-27' },
   { id: 'first', kind: 'article', name: '첫 번째 기사', body: '본문', publishedDate: '2026-11-19', broadcastDate: '2026-11-27' },
 ]
 const succeeded = {
   run_id: runId, status: 'succeeded', current_step: 'audio',
-  download_url: path + '/download/', expires_at: '2026-11-27T12:31:00Z',
+  download_url: path + '/download/', script_download_url: path + '/script/',
+  transcript_url: path + '/transcript/', expires_at: '2026-11-27T12:31:00Z',
 }
 
 function waitFor(service, check) {
@@ -39,9 +42,17 @@ test('queued generation submits ordered articles once and restores the same run 
   }
   const posts = []
   let checks = 0
+  let sessionRequests = 0
   const fetcher = async (url, init) => {
+    if (url === sessionPath) {
+      sessionRequests++
+      assert.equal(init.credentials, 'include')
+      return Response.json({ csrf_token: csrfToken })
+    }
     if (init?.method === 'POST') {
       assert.equal(url, '/api/podcasts/')
+      assert.equal(init.headers['X-CSRFToken'], csrfToken)
+      assert.equal(init.credentials, 'include')
       posts.push(JSON.parse(init.body))
       return Response.json({ run_id: runId }, { status: 202 })
     }
@@ -54,7 +65,10 @@ test('queued generation submits ordered articles once and restores the same run 
   const done = waitFor(service, (job) => job?.state === 'succeeded')
   service.start(articles)
   service.start(articles)
-  assert.deepEqual((await done).audio, { url: path + '/download/', expiresAt: succeeded.expires_at })
+  const job = await done
+  assert.deepEqual(job.audio, { url: path + '/download/', expiresAt: succeeded.expires_at })
+  assert.deepEqual(job.script, { url: path + '/script/', expiresAt: succeeded.expires_at })
+  assert.equal(job.transcriptUrl, path + '/transcript/')
   assert.deepEqual(posts[0], {
     broadcast_date: '2026-11-27',
     sources: [
@@ -70,19 +84,26 @@ test('queued generation submits ordered articles once and restores the same run 
   restored.start(articles, true)
   assert.equal((await reloaded).id, runId)
   assert.equal(posts.length, 1)
+  assert.equal(sessionRequests, 1)
 })
 
 test('a temporary status failure retries the same run and never uses an unrelated download URL', async () => {
   let posts = 0
   let checks = 0
   const service = createApiGenerationService('/', {
-    fetcher: async (_, init) => {
+    fetcher: async (url, init) => {
+      if (url === sessionPath) return Response.json({ csrf_token: csrfToken })
       if (init?.method === 'POST') {
         posts++
         return Response.json({ run_id: runId }, { status: 202 })
       }
       if (!checks++) return new Response(null, { status: 503 })
-      return Response.json({ ...succeeded, download_url: '/api/podcasts/different-run/download/' })
+      return Response.json({
+        ...succeeded,
+        download_url: '/api/podcasts/different-run/download/',
+        script_download_url: 'https://example.com/script/',
+        transcript_url: '/api/podcasts/different-run/transcript/',
+      })
     },
   })
   const failed = waitFor(service, (job) => job?.state === 'failed')
@@ -90,7 +111,10 @@ test('a temporary status failure retries the same run and never uses an unrelate
   await failed
   const retried = waitFor(service, (job) => job?.state === 'succeeded')
   service.retry()
-  assert.equal((await retried).audio.url, null)
+  const job = await retried
+  assert.equal(job.audio.url, null)
+  assert.equal(job.script.url, null)
+  assert.equal(job.transcriptUrl, null)
   assert.equal(posts, 1)
 })
 
@@ -100,17 +124,37 @@ test('a pending server response cannot restore a run after leaving creation', as
   let finishRequest
   const service = createApiGenerationService('/', {
     storage: { getItem: () => null, removeItem() {}, setItem: () => { writes++ } },
-    fetcher: () => {
+    fetcher: (url) => {
+      if (url === sessionPath) return Promise.resolve(Response.json({ csrf_token: csrfToken }))
       requests++
       return new Promise((resolve) => { finishRequest = resolve })
     },
   })
   service.start(articles)
   assert.equal(service.getSnapshot().state, 'loading')
+  await new Promise((resolve) => setImmediate(resolve))
   service.reset()
   finishRequest(Response.json({ run_id: runId }, { status: 202 }))
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(service.getSnapshot(), null)
   assert.equal(writes, 0)
   assert.equal(requests, 1)
+})
+
+test('leaving creation while the CSRF token loads prevents a generation request', async () => {
+  let finishSessionRequest
+  const requests = []
+  const service = createApiGenerationService('/', {
+    fetcher: (url) => {
+      requests.push(url)
+      return new Promise((resolve) => { finishSessionRequest = resolve })
+    },
+  })
+  service.start(articles)
+  service.reset()
+  finishSessionRequest(Response.json({ csrf_token: csrfToken }))
+  await new Promise((resolve) => setImmediate(resolve))
+
+  assert.deepEqual(requests, [sessionPath])
+  assert.equal(service.getSnapshot(), null)
 })

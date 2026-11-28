@@ -14,6 +14,8 @@ type PodcastStatus = {
   current_step: 'script' | 'audio' | null
   error_message: string | null
   download_url: string | null
+  script_download_url?: string | null
+  transcript_url?: string | null
   expires_at: string | null
 }
 type ApiOptions = {
@@ -89,7 +91,7 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
     const current = job?.steps.findIndex((step) => step.status === 'processing') ?? -1
     publish({
       id: active.runId ?? '', mode: 'api', fingerprint: active.fingerprint, inputs: active.inputs,
-      state: 'failed', steps: stepsFor('failed', Math.max(0, current), message), audio: null,
+      state: 'failed', steps: stepsFor('failed', Math.max(0, current), message), audio: null, script: null, transcriptUrl: null,
     })
   }
 
@@ -99,9 +101,23 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
     try {
       if (!active.runId) {
         const payload = createPayload(active.inputs)
-        const creation = await fetcher(apiBase + '/api/podcasts/', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        const session = await fetcher(apiBase + '/api/podcasts/session/', {
+          credentials: 'include',
+          cache: 'no-store',
         })
+        if (!session.ok) throw new Error('제작 요청을 준비하지 못했습니다. 다시 시도해 주세요.')
+        const { csrf_token: csrfToken } = await session.json()
+        if (typeof csrfToken !== 'string' || !csrfToken) {
+          throw new Error('제작 요청을 준비하지 못했습니다. 다시 시도해 주세요.')
+        }
+        if (run !== active) return
+        const creation = await fetcher(apiBase + '/api/podcasts/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+          body: JSON.stringify(payload),
+          credentials: 'include',
+        })
+        if (creation.status === 403) throw new Error('제작 요청을 확인하지 못했습니다. 다시 시도해 주세요.')
         if (!creation.ok) throw new Error(creation.status === 400 ? '서버가 기사 입력값을 받지 못했습니다. 입력 내용을 확인해 주세요.' : '생성 요청을 접수하지 못했습니다.')
         const { run_id: id } = await creation.json()
         if (typeof id !== 'string' || !uuid.test(id)) throw new Error('생성 작업 ID를 확인하지 못했습니다.')
@@ -111,7 +127,8 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
       }
       const id = active.runId
       const runPath = '/api/podcasts/' + id
-      const response = await fetcher(apiBase + runPath + '/status/', { cache: 'no-store' })
+      const response = await fetcher(apiBase + runPath + '/status/', { cache: 'no-store', credentials: 'include' })
+      if (response.status === 403) throw new Error('이 브라우저의 제작 세션에서 결과를 열 수 없습니다.')
       if (!response.ok) {
         active.restartOnRetry = response.status === 404
         throw new Error(response.status === 404 ? '이전 생성 작업을 찾을 수 없습니다.' : '생성 상태를 불러오지 못했습니다.')
@@ -122,6 +139,8 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
         throw new Error('서버의 생성 상태를 확인하지 못했습니다.')
       }
       const expectedDownload = runPath + '/download/'
+      const expectedScriptDownload = runPath + '/script/'
+      const expectedTranscript = runPath + '/transcript/'
       const succeeded = result.status === 'succeeded'
       active.restartOnRetry = result.status === 'failed'
       const index = result.current_step === 'audio' ? 2 : result.current_step === 'script' ? 1 : 0
@@ -133,6 +152,11 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
           url: result.download_url === expectedDownload ? apiBase + expectedDownload : null,
           expiresAt: result.expires_at,
         } : null,
+        script: succeeded ? {
+          url: result.script_download_url === expectedScriptDownload ? apiBase + expectedScriptDownload : null,
+          expiresAt: result.expires_at,
+        } : null,
+        transcriptUrl: succeeded && result.transcript_url === expectedTranscript ? apiBase + expectedTranscript : null,
       })
     } catch (error) {
       if (run === active) publishError(active, error instanceof TypeError
@@ -152,7 +176,7 @@ export function createApiGenerationService(base: string, options: ApiOptions = {
     run = active
     publish({
       id: runId ?? '', mode: 'api', inputs, fingerprint,
-      state: 'loading', steps: stepsFor('queued', 0), audio: null,
+      state: 'loading', steps: stepsFor('queued', 0), audio: null, script: null, transcriptUrl: null,
     })
     void poll(active)
   }

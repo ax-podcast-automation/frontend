@@ -38,6 +38,8 @@ export type ApiGenerationJob = GenerationJobBase & {
   mode: 'api'
   state: 'loading' | 'active' | 'succeeded' | 'failed'
   audio: { url: string | null; expiresAt: string | null } | null
+  script: { url: string | null; expiresAt: string | null } | null
+  transcriptUrl: string | null
 }
 export type GenerationJob = MockGenerationJob | ApiGenerationJob
 export type GenerationService = {
