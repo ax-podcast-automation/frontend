@@ -26,3 +26,9 @@ dist-ssr
 # Private podcast demo
 /audio/
 /podcast-demo.html
+
+# Vercel and private environment files
+.vercel/
+.env
+.env.*
+!.env.generation.example
