@@ -1,6 +1,6 @@
 # 둥실둥실 프론트엔드
 
-React와 Vite로 제작 화면을 제공하고 Vercel에서 정적 사이트를 배포합니다. 브라우저의 `/api/*` 요청은 Vercel을 통해 EC2의 Nginx·Gunicorn·Django로 전달됩니다. Django가 브라우저 세션과 CSRF를 확인하고 MySQL, AI Worker, 비공개 S3 결과물을 관리합니다.
+React와 Vite로 제작 화면을 제공하고 Vercel에서 정적 사이트를 배포합니다. 운영 호스트의 `/api/*` 요청은 Vercel을 통해 EC2의 Nginx·Gunicorn·Django로 전달됩니다. Django가 브라우저 세션과 CSRF를 확인하고 MySQL, AI Worker, 비공개 S3 결과물을 관리합니다.
 
 ## 로컬 실행
 
@@ -17,26 +17,25 @@ npm run dev
 
 ## Vercel Production과 Preview
 
-1. Vercel에서 프론트엔드 GitHub 레포를 가져와 **Vite**로 설정합니다. 별도 프론트엔드 레포이므로 루트는 레포 최상위입니다. Node.js 22.x, 설치 `npm ci`, 빌드 `npm run build`, 출력 `dist`를 사용합니다.
-2. **Settings → Environment Variables**에서 환경별 값을 설정합니다.
-   - **Production**의 `PODCAST_BACKEND_ORIGIN`에는 운영 Django 앞단의 실제 HTTPS 출처를 넣습니다. 스킴과 호스트까지만 입력하고 `/api` 경로나 인증 정보는 제외합니다.
-   - **Preview**에는 테스트용 HTTPS 백엔드 출처를 따로 지정합니다. 백엔드가 준비되기 전에는 해당 Preview 배포를 사용하지 않습니다.
-   - 각 환경의 `VITE_PODCAST_API_BASE_URL`은 `/`를 사용합니다. 이 앱의 프로덕션 빌드는 브라우저의 현재 출처로 요청합니다.
-3. Vercel의 **Production Branch**를 운영으로 승인한 브랜치에 연결합니다. 기존 흐름에서는 `feat/`에서 작업해 `develop`로 검증한 뒤 `main`을 운영 승격용으로 사용할 수 있습니다. Preview는 검증할 브랜치에 연결합니다.
-4. 환경변수 적용 후 해당 환경을 재배포합니다. 환경변수 변경은 새 빌드에 반영됩니다. AI 키, DB 비밀번호, AWS 자격 증명은 백엔드 서버에서 관리합니다.
+1. Vercel에서 `ax-podcast-automation/frontend`를 가져옵니다. 루트는 레포 최상위이고 프리셋은 **Vite**입니다. Node.js 22.x, 설치 `npm ci`, 빌드 `npm run build`, 출력 `dist`를 사용합니다.
+2. Vercel의 **Production Branch**를 `main`으로 설정하고, 프로젝트의 Production 도메인이 `ax-podcast-fe.vercel.app`인지 확인합니다.
+3. **Settings → Environment Variables → Production**에서 `VITE_PODCAST_API_BASE_URL=/`를 설정합니다. 운영 빌드는 같은 출처의 API를 사용합니다. 백엔드 주소는 `vercel.json`에서 관리합니다. AI 키, DB 비밀번호, AWS 자격 증명은 백엔드 서버에서 관리합니다.
+
+Preview 및 개별 배포 URL에서는 화면과 SPA 라우팅을 검증할 수 있습니다. 운영 API를 포함한 기능은 `https://ax-podcast-fe.vercel.app`에서 확인합니다. 운영 도메인은 Preview에 할당하지 않습니다.
 
 [환경변수 적용 방법](https://vercel.com/docs/environment-variables/managing-environment-variables)
 
 ### API 프록시
 
-`vercel.mjs`는 빌드 시 선택된 환경의 `PODCAST_BACKEND_ORIGIN`을 읽습니다. `/api/*`의 경로를 유지해 Django에 전달하고 API와 정적 에셋을 SPA fallback에서 제외합니다. API 전체에서 Vercel 외부 rewrite 캐시를 끄고 `no-store`를 설정합니다.
+`vercel.json`은 호스트가 `ax-podcast-fe.vercel.app`일 때만 `/api/*`를 `https://ax-podcast.duckdns.org/api/*`로 전달합니다. Django API 경로 끝의 슬래시를 보존합니다. API와 `/assets/`는 SPA fallback에서 제외됩니다. 따라서 Preview에서 API를 호출하면 Vercel의 404 응답을 받습니다. `/api/*`에는 외부 rewrite 캐시 비활성화와 `no-store` 헤더를 적용합니다.
 
-Django에는 프론트엔드의 실제 HTTPS Production·Preview 주소를 `CSRF_TRUSTED_ORIGINS`에 등록합니다. 응답의 `Set-Cookie`와 요청의 `Cookie`, `X-CSRFToken`, `Range` 헤더가 프록시를 통과해야 합니다. 쿠키는 공개 프론트엔드 주소에서 사용할 수 있도록 호스트 전용으로 유지합니다. Preview 주소가 달라지면 실제 사용 주소를 허용 목록에 추가합니다.
+Django의 `CSRF_TRUSTED_ORIGINS`에 `https://ax-podcast-fe.vercel.app`을 등록합니다. 브라우저는 같은 출처에 요청하므로 해당 프록시 경로에 별도 CORS 허용은 필요 없습니다. `CORS_ALLOWED_ORIGINS`는 허용된 교차 출처 직접 호출에 사용합니다. Django가 발급하는 Secure 세션·CSRF 쿠키는 호스트 전용으로 유지합니다. 배포 후 프록시가 `Set-Cookie`, `Cookie`, `X-CSRFToken`, `Range`를 전달하는지 확인합니다.
 
 [Vercel Rewrite와 캐시](https://vercel.com/docs/routing/rewrites)
 
 ### 배포 후 확인
 
+- 운영 도메인에서 `/api/podcasts/session/`이 JSON과 쿠키를 반환하고, Preview에서는 같은 경로가 404인지 확인합니다.
 - 기사를 입력한 뒤 생성과 상태 조회가 되는지 확인합니다. 다른 브라우저에서는 같은 작업의 결과 접근이 거부돼야 합니다.
 - 결과 화면을 같은 탭에서 새로고침해 대본과 작업이 복원되는지 확인합니다. 브라우저의 임시 초안과 작업 정보가 남아 있어야 합니다.
 - MP3 재생·일시 정지·탐색, 문장 강조와 클릭 이동, MP3·TXT 다운로드를 확인합니다. 탐색 시 네트워크 도구에서 `Range`와 `206 Partial Content`를 확인합니다.
@@ -54,4 +53,4 @@ npm run lint
 npm run build
 ```
 
-테스트는 모의 API와 가상 Vercel 출처를 사용합니다.
+테스트는 모의 API를 사용하며 운영·Preview 호스트의 rewrite 조건과 경로를 확인합니다.
