@@ -133,11 +133,12 @@ test('a pending server response cannot restore a run after leaving creation', as
   service.start(articles)
   assert.equal(service.getSnapshot().state, 'loading')
   await new Promise((resolve) => setImmediate(resolve))
+  const previousWrites = writes
   service.reset()
   finishRequest(Response.json({ run_id: runId }, { status: 202 }))
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(service.getSnapshot(), null)
-  assert.equal(writes, 0)
+  assert.equal(writes, previousWrites)
   assert.equal(requests, 1)
 })
 
@@ -157,4 +158,66 @@ test('leaving creation while the CSRF token loads prevents a generation request'
 
   assert.deepEqual(requests, [sessionPath])
   assert.equal(service.getSnapshot(), null)
+})
+
+test('a lost POST response is not submitted automatically again after a reload', async () => {
+  let posts = 0
+  const saved = new Map()
+  const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) }
+  const fetcher = async (url, init) => {
+    if (url === sessionPath) return Response.json({ csrf_token: csrfToken })
+    if (init.method === 'POST') {
+      posts++
+      throw new TypeError('A network failure')
+    }
+    assert.fail('Unexpected request')
+  }
+
+  const service = createApiGenerationService('/', { storage, fetcher })
+  const failed = waitFor(service, (job) => job?.state === 'failed')
+  service.start(articles)
+  assert.match((await failed).steps[0].error, /인터넷 연결/)
+  const reloaded = createApiGenerationService('/', { storage, fetcher })
+  reloaded.start(articles)
+  assert.equal(reloaded.getSnapshot().state, 'failed')
+  assert.equal(posts, 1)
+})
+
+test('an explicit retry before Retry-After and a page reload do not replay the POST', async () => {
+  let posts = 0
+  const saved = new Map()
+  const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) }
+  const fetcher = async (url) => {
+    if (url === sessionPath) return Response.json({ csrf_token: csrfToken })
+    posts++
+    return new Response('private failure text', { status: 429, headers: { 'Retry-After': '60' } })
+  }
+
+  const service = createApiGenerationService('/', { storage, fetcher })
+  const failed = waitFor(service, (job) => job?.state === 'failed')
+  service.start(articles)
+  const job = await failed
+  assert.ok(job.retryAt > Date.now())
+  assert.match(job.steps[0].error, /요청 한도/)
+  assert.doesNotMatch(job.steps[0].error, /private/)
+  service.retry()
+  const reloaded = createApiGenerationService('/', { storage, fetcher })
+  reloaded.start(articles)
+  reloaded.retry()
+  assert.equal(posts, 1)
+  assert.equal(reloaded.getSnapshot().retryAt, job.retryAt)
+})
+
+test('server-provided diagnostics are not rendered on a failed job', async () => {
+  const service = createApiGenerationService('/', {
+    fetcher: async (url, init) => {
+      assert.equal(init.credentials, 'include')
+      if (url === sessionPath) return Response.json({ csrf_token: csrfToken })
+      if (init.method === 'POST') return Response.json({ run_id: runId }, { status: 202 })
+      return Response.json({ run_id: runId, status: 'failed', current_step: 'audio', error_message: 'private diagnostics' })
+    },
+  })
+  const failed = waitFor(service, (job) => job?.state === 'failed')
+  service.start(articles)
+  assert.doesNotMatch((await failed).steps[2].error, /private diagnostics/)
 })

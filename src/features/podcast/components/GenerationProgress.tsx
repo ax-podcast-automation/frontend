@@ -1,8 +1,11 @@
+import { useDeadline } from '../hooks/useDeadline'
 import generationIcon from '../assets/generation.svg'
 import type { GenerationJob } from '../types/generation.types'
 import { GenerationStatusItem } from './GenerationStatusItem'
 
 export function GenerationProgress({ job, onRetry }: { job: GenerationJob; onRetry: () => void }) {
+  const retryAt = job.mode === 'api' ? job.retryAt : undefined
+  const retryReady = useDeadline(retryAt)
   const completed = job.steps.every((step) => step.status === 'completed')
   const failed = job.steps.some((step) => step.status === 'failed')
   const waiting = job.steps.every((step) => step.status === 'pending')
@@ -18,7 +21,7 @@ export function GenerationProgress({ job, onRetry }: { job: GenerationJob; onRet
       <h2 id="generation-title">{title}</h2>
       <p className="generation-description">{description}</p>
       <ol className="generation-status-list" aria-live="polite" aria-relevant="text additions">
-        {job.steps.map((step) => <GenerationStatusItem key={step.id} step={step} onRetry={onRetry} />)}
+        {job.steps.map((step) => <GenerationStatusItem key={step.id} step={step} retryDisabled={!!retryAt && !retryReady} onRetry={onRetry} />)}
       </ol>
     </section>
   )

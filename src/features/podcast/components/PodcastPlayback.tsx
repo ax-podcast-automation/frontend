@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useDeadline } from '../hooks/useDeadline'
+import { checkArtifact, PodcastRequestError, responseError } from '../services/podcastRequests'
 import type { ApiGenerationJob } from '../types/generation.types'
 
 type TranscriptSegment = {
@@ -16,11 +18,13 @@ function validSegment(segment: TranscriptSegment): boolean {
 }
 
 export function PodcastPlayback({ job }: { job: ApiGenerationJob }) {
-  const audioUrl = job.audio?.url
-  const { transcriptUrl } = job
+  const expiresAt = job.audio?.expiresAt ?? job.script?.expiresAt
+  const expired = useDeadline(expiresAt ? Date.parse(expiresAt) : undefined)
+  const audioUrl = expired ? null : job.audio?.url
+  const transcriptUrl = expired ? null : job.transcriptUrl
   const player = useRef<HTMLAudioElement>(null)
   const scriptList = useRef<HTMLOListElement>(null)
-  const [audioSrc, setAudioSrc] = useState<string | null>(null)
+  const audioProbe = useRef<AbortController | null>(null)
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
   const [audioError, setAudioError] = useState('')
@@ -29,55 +33,41 @@ export function PodcastPlayback({ job }: { job: ApiGenerationJob }) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    let objectUrl: string | undefined
-
-    async function loadAudio(url: string) {
-      try {
-        const response = await fetch(url, { cache: 'no-store', credentials: 'include', signal })
-        if (signal.aborted) return
-        if (response.status === 410) {
-          setAudioError('오디오 재생 기간이 만료되었습니다.')
-          return
-        }
-        if (!response.ok || response.headers.get('Content-Type')?.split(';')[0].trim() !== 'audio/mpeg') {
-          throw new Error('Audio is unavailable')
-        }
-        const blob = await response.blob()
-        if (!blob.size) throw new Error('Empty audio file')
-        if (signal.aborted) return
-        objectUrl = URL.createObjectURL(blob)
-        setAudioSrc(objectUrl)
-      } catch {
-        if (!signal.aborted) setAudioError('오디오를 불러오지 못했습니다.')
-      }
-    }
-
     async function loadTranscript(url: string) {
       try {
-        const response = await fetch(url, { cache: 'no-store', credentials: 'include', signal })
+        const response = await fetch(url, { cache: 'no-store', credentials: 'include', redirect: 'error', signal })
         if (signal.aborted) return
-        if (response.status === 410) {
-          setTranscriptError('대본 조회 기간이 만료되었습니다.')
-          return
-        }
-        if (!response.ok) throw new Error('Transcript is unavailable')
+        if (!response.ok) throw new PodcastRequestError(response, 'transcript')
         const data = await response.json() as { segments?: TranscriptSegment[] } | null
         if (!Array.isArray(data?.segments) || !data.segments.length || !data.segments.every(validSegment)) {
           throw new Error('Invalid transcript')
         }
         if (!signal.aborted) setSegments(data.segments)
-      } catch {
-        if (!signal.aborted) setTranscriptError('대본을 불러오지 못했습니다.')
+      } catch (error) {
+        if (!signal.aborted) setTranscriptError(responseError(error, '대본을 불러오지 못했습니다.'))
       }
     }
 
-    if (audioUrl) void loadAudio(audioUrl)
     if (transcriptUrl) void loadTranscript(transcriptUrl)
-    return () => {
-      controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    return () => controller.abort()
+  }, [transcriptUrl])
+
+  useEffect(() => () => audioProbe.current?.abort(), [audioUrl])
+
+  async function reportAudioError(url: string) {
+    if (audioProbe.current) return
+    setActiveIndex(-1)
+    const controller = new AbortController()
+    audioProbe.current = controller
+    try {
+      await checkArtifact(url, 'audio', controller.signal)
+      if (!controller.signal.aborted) setAudioError('오디오를 재생하지 못했습니다.')
+    } catch (error) {
+      if (!controller.signal.aborted) setAudioError(responseError(error, '오디오를 재생하지 못했습니다.'))
+    } finally {
+      if (audioProbe.current === controller) audioProbe.current = null
     }
-  }, [audioUrl, transcriptUrl])
+  }
 
   const syncSentence = useCallback(() => {
     if (!player.current) return
@@ -102,7 +92,7 @@ export function PodcastPlayback({ job }: { job: ApiGenerationJob }) {
 
   function playFrom(startMs: number) {
     const audio = player.current
-    if (!audio) return
+    if (!audio || expired) return
     audio.currentTime = startMs / 1000
     syncSentence()
     void audio.play().catch(() => { /* The native controls still allow playback. */ })
@@ -111,31 +101,33 @@ export function PodcastPlayback({ job }: { job: ApiGenerationJob }) {
   return (
     <section className="result-playback" aria-labelledby="result-playback-title">
       <h3 id="result-playback-title">오디오와 대본</h3>
-      {audioSrc ? (
+      {audioUrl ? (
         <audio
           ref={player}
-          src={audioSrc}
+          src={audioUrl}
           controls
+          crossOrigin="use-credentials"
           preload="metadata"
           aria-label="팟캐스트 재생"
           onPlaying={syncSentence}
           onTimeUpdate={syncSentence}
           onSeeked={syncSentence}
           onEnded={() => setActiveIndex(-1)}
-          onError={() => { setActiveIndex(-1); setAudioError('오디오를 재생하지 못했습니다.') }}
+          onCanPlay={() => setAudioError('')}
+          onError={() => { void reportAudioError(audioUrl) }}
         />
       ) : (
-        <p role="status">{audioError || (audioUrl ? '오디오를 불러오고 있습니다…' : '재생할 오디오가 없습니다.')}</p>
+        <p role="status">{expired ? '오디오 재생 기간이 만료되었습니다.' : '재생할 오디오가 없습니다.'}</p>
       )}
-      {audioSrc && audioError && <p role="status">{audioError}</p>}
+      {audioUrl && audioError && <p role="status">{audioError}</p>}
 
-      {segments.length ? (
+      {!expired && segments.length ? (
         <ol className="result-transcript" ref={scriptList} aria-label="방송 대본" tabIndex={0}>
           {segments.map((segment, index) => {
             const { start_ms: start } = segment
             return (
               <li key={index}>
-                {audioSrc && start !== null ? (
+                {audioUrl && start !== null ? (
                   <button
                     type="button"
                     className="transcript-segment"
@@ -150,7 +142,7 @@ export function PodcastPlayback({ job }: { job: ApiGenerationJob }) {
           })}
         </ol>
       ) : (
-        <p role="status">{transcriptError || (transcriptUrl ? '대본을 불러오고 있습니다…' : '표시할 대본이 없습니다.')}</p>
+        <p role="status">{expired ? '대본 조회 기간이 만료되었습니다.' : transcriptError || (transcriptUrl ? '대본을 불러오고 있습니다…' : '표시할 대본이 없습니다.')}</p>
       )}
     </section>
   )
