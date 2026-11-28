@@ -1,0 +1,52 @@
+.article-entry-page { gap: 0; padding-bottom: 28px; }
+.article-entry-page .creation-stepper { margin-top: 38px; }
+.article-entry-page .creation-stepper [aria-current='step'] .step-label { background: rgb(23 37 84 / 80%); color: white; }
+.article-entry-page .creation-columns { gap: 37px; margin-top: 14px; }
+.article-entry-main { min-width: 0; padding-top: 16px; }
+.article-entry-main h2 { font-size: 18px; font-weight: 500; line-height: 22px; }
+
+.article-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 27px; max-width: 501px; margin-top: 17px; }
+.article-setting { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 9px; font-size: 10px; line-height: 12px; }
+.article-setting p, .article-setting-hint { color: rgb(0 0 0 / 50%); }
+.article-date-field, .article-count-control { position: relative; display: flex; width: 200px; max-width: 100%; height: 35px; align-items: center; border: 1px solid #d9d9d9; border-radius: 5px; background: #fff; }
+.article-date-field { gap: 13px; padding-inline: 14px; color: rgb(0 0 0 / 50%); cursor: pointer; }
+.article-date-field input { position: absolute; inset: 0; width: 100%; cursor: pointer; opacity: 0; }
+.article-date-field:focus-within { outline: 2px solid var(--color-creation); outline-offset: 2px; }
+.article-count-control { width: 161px; color: rgb(0 0 0 / 50%); }
+.article-count-control select { width: 100%; height: 100%; appearance: none; padding-inline: 11px 29px; background: transparent; font-size: 12px; cursor: pointer; }
+.article-count-control > span { position: absolute; right: 12px; transform: rotate(90deg); pointer-events: none; font-size: 12px; }
+
+.article-entry-sources { margin-top: 40px; }
+.article-entry-heading { display: flex; align-items: center; gap: 18px; }
+.article-entry-heading .source-count { text-align: center; }
+.article-entry-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.article-entry-card { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; border: 1px solid #d9d9d9; border-radius: 10px; }
+.article-card-header, .article-card-header h3, .article-card-actions { display: flex; align-items: center; }
+.article-card-header { justify-content: space-between; gap: 10px; font-size: 13px; }
+.article-card-header h3 { gap: 10px; font-weight: 500; }
+.article-badge { display: grid; place-items: center; color: white; }
+.article-badge > * { grid-area: 1 / 1; }
+.article-card-actions { gap: 8px; }
+.article-card-actions .article-date-field, .article-delete { height: 28px; font-size: 10px; }
+.article-card-actions .article-date-field { width: fit-content; min-width: 70px; gap: 9px; padding-inline: 12px; border-radius: 10px; color: #000; }
+.article-delete { display: inline-flex; width: 64px; align-items: center; justify-content: center; gap: 4px; border-radius: 20px; background: #d9d9d9; }
+.article-delete img { opacity: 0.6; }
+.article-text-field { display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 500; line-height: 18px; }
+.article-text-field input, .article-text-field textarea { width: 100%; height: 37px; padding: 9px 14px; border: 1px solid #d9d9d9; border-radius: 10px; font-size: 13px; line-height: 17px; }
+.article-text-field textarea { height: 63px; resize: vertical; }
+.article-text-field ::placeholder { color: #d9d9d9; }
+.article-text-field :is(input, textarea):focus-visible { outline: 2px solid var(--color-creation); outline-offset: 1px; }
+
+.article-entry-page .creation-guide { border-radius: 10px; }
+.article-entry-footer { position: fixed; right: 38px; bottom: 21px; z-index: 5; padding: 0; }
+.article-entry-footer .creation-next { background: var(--color-creation); }
+@media (max-width: 1023px) {
+  .article-entry-footer { position: static; margin-top: 16px; }
+  .article-entry-page .creation-guide { grid-row: 1; }
+  .article-entry-main { padding-top: 0; }
+}
+@media (max-width: 480px) {
+  .article-entry-page .creation-stepper { margin-top: 24px; }
+  .article-settings { grid-template-columns: 1fr; gap: 14px; }
+  .article-entry-card { padding: 16px; }
+}
