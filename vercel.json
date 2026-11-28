@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "rewrites": [
+    {
+      "source": "/api/:path(.*)?",
+      "destination": "https://ax-podcast.duckdns.org/api/:path",
+      "has": [
+        {
+          "type": "host",
+          "value": "^ax-podcast-fe\\.vercel\\.app$"
+        }
+      ]
+    },
+    {
+      "source": "/:path((?!api(?:/|$)|assets(?:/|$)).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/:path(.*)?",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "0" },
+        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "CDN-Cache-Control", "value": "no-store" }
+      ]
+    }
+  ]
+}

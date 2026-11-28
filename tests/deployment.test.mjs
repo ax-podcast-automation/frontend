@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { resolvePodcastApiBase, httpOrigin } from '../api-origins.ts'
 import { PodcastRequestError, responseError, resultUrl, retryDeadline } from '../src/features/podcast/services/podcastRequests.ts'
@@ -13,31 +13,43 @@ test('production uses the current origin and development preserves proxy, direct
   assert.throws(() => httpOrigin('https://user:token@example.invalid'))
 })
 
-test('Vercel forwards API requests without caching or sending them to the SPA', () => {
-  process.env.PODCAST_BACKEND_ORIGIN = 'https://backend.invalid/'
-  return import('../vercel.mjs').then(({ config }) => {
-    assert.deepEqual(config.rewrites[0], {
-      source: '/api/:path*', destination: 'https://backend.invalid/api/:path*',
-    })
-    const fallback = new RegExp('^/' + config.rewrites[1].source.slice('/:path('.length, -1) + '$')
-    assert.equal(config.rewrites[1].destination, '/index.html')
-    assert.ok(fallback.test('/podcasts/new/result'))
-    assert.ok(!fallback.test('/api'))
-    assert.ok(!fallback.test('/api/podcasts/session/'))
-    assert.ok(!fallback.test('/assets/app.js'))
-    assert.equal(config.headers[0].source, '/api/:path*')
-    assert.ok(config.headers[0].headers.some(({ key, value }) => key === 'x-vercel-enable-rewrite-caching' && value === '0'))
-    assert.ok(config.headers[0].headers.some(({ key, value }) => key === 'Cache-Control' && value.includes('no-store')))
-  })
+const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
+
+test('the static Vercel API rewrite preserves paths and is restricted to the production hostname', () => {
+  const api = config.rewrites.find((entry) => entry.source.startsWith('/api/'))
+  assert.equal(api.source, '/api/:path(.*)?')
+  assert.equal(api.destination, 'https://ax-podcast.duckdns.org/api/:path')
+  assert.deepEqual(api.has.map(({ type }) => type), ['host'])
+
+  const pattern = new RegExp(api.has[0].value)
+  assert.ok(pattern.test('ax-podcast-fe.vercel.app'))
+  for (const host of [
+    'ax-podcast-fe-git-fix-vercel-config.vercel.app', 'ax-podcast-fe-another-deployment.vercel.app',
+    'ax-podcast-fe.vercel.app.example.invalid', 'ax-podcast-fe.vercelXapp', 'xax-podcast-fe.vercel.app',
+  ]) {
+    assert.ok(!pattern.test(host), host)
+  }
 })
 
-test('Vercel configuration rejects missing and loopback origins', () => {
-  for (const value of ['', 'https://localhost:8000', 'http://backend.invalid']) {
-    const invocation = spawnSync(process.execPath, ['--experimental-strip-types', 'vercel.mjs'], {
-      env: { ...process.env, PODCAST_BACKEND_ORIGIN: value },
-    })
-    assert.equal(invocation.status, 1, value)
+test('the Vercel SPA fallback excludes API and static asset paths on all hosts', () => {
+  const fallback = config.rewrites.find((entry) => entry.destination === '/index.html')
+  const pattern = new RegExp('^/' + fallback.source.slice('/:path('.length, -1) + '$')
+  assert.equal(fallback.has, undefined)
+  for (const path of ['/', '/podcasts/new', '/podcasts/new/result']) {
+    assert.ok(pattern.test(path), path)
   }
+  for (const path of ['/api', '/api/', '/api/podcasts/session/', '/assets', '/assets/index.js']) {
+    assert.ok(!pattern.test(path), path)
+  }
+})
+
+test('Vercel disables external rewrite and downstream caching for API requests', () => {
+  const apiHeaders = config.headers.find((entry) => entry.source === '/api/:path(.*)?')
+  assert.deepEqual(Object.fromEntries(apiHeaders.headers.map(({ key, value }) => [key, value])), {
+    'x-vercel-enable-rewrite-caching': '0',
+    'Cache-Control': 'private, no-store',
+    'CDN-Cache-Control': 'no-store',
+  })
 })
 
 test('retry deadlines handle delta seconds, HTTP dates and invalid values', () => {
