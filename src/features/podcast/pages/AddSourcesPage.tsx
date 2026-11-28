@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CreationStepper } from '../components/CreationStepper'
 import { CreationGuide } from '../components/CreationGuide'
@@ -35,6 +36,52 @@ function DateField({ label, value, placeholder, required = true, disabled = fals
         onClick={(event) => event.currentTarget.showPicker?.()}
       />
     </label>
+  )
+}
+
+function ArticleBodyInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+
+  useLayoutEffect(() => {
+    const field = inputRef.current
+    if (!field) return
+
+    const fitHeight = () => {
+      field.style.height = 'auto'
+      const borderHeight = field.offsetHeight - field.clientHeight
+      field.style.height = `${field.scrollHeight + borderHeight}px`
+    }
+
+    fitHeight()
+    let width = field.getBoundingClientRect().width
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const nextWidth = field.getBoundingClientRect().width
+      if (nextWidth === width) return
+      width = nextWidth
+      fitHeight()
+    })
+    if (observer) observer.observe(field)
+    else window.addEventListener('resize', fitHeight)
+    document.fonts?.addEventListener('loadingdone', fitHeight)
+
+    return () => {
+      if (observer) observer.disconnect()
+      else window.removeEventListener('resize', fitHeight)
+      document.fonts?.removeEventListener('loadingdone', fitHeight)
+    }
+  }, [value])
+
+  return (
+    <textarea
+      ref={inputRef}
+      required
+      value={value}
+      onChange={(event) => {
+        event.currentTarget.setCustomValidity('')
+        onChange(event.currentTarget.value)
+      }}
+      placeholder="기사 내용을 입력하세요."
+    />
   )
 }
 
@@ -134,10 +181,7 @@ export function AddSourcesPage() {
                   </label>
                   <label className="article-text-field">
                     <span>내용</span>
-                    <textarea required value={article.body} onChange={(event) => {
-                      event.currentTarget.setCustomValidity('')
-                      updateArticle(article.id, { body: event.currentTarget.value })
-                    }} placeholder="기사 내용을 입력하세요." />
+                    <ArticleBodyInput value={article.body} onChange={(body) => updateArticle(article.id, { body })} />
                   </label>
                 </li>
               ))}
