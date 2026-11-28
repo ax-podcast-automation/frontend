@@ -28,10 +28,11 @@
 .source-empty { padding: 24px; border: 1px solid #d9d9d9; border-radius: 10px; font-size: 14px; color: #868686; }
 .creation-guide { display: flex; flex-direction: column; gap: 16px; min-height: 309px; padding: 20px 20px 20px 28px; border-radius: 20px; background: rgb(217 217 217 / 30%); }
 .creation-guide h2 { display: flex; align-items: center; gap: 11px; font-size: 15px; line-height: 25px; }
-.creation-guide h2 img { width: 25px; height: 25px; object-fit: contain; }
+.creation-guide h2 svg { flex: none; }
 .creation-guide h3 { font-size: 13px; line-height: 16px; }
 .creation-guide p { margin-top: 6px; max-width: 190px; font-size: 12px; font-weight: 300; line-height: 15px; }
-.guide-divider { flex: none; max-width: none; }
+/* Paint a full pixel on 1x screens while preserving the original half-pixel layout. */
+.guide-divider { flex: none; width: 100%; height: 1px; margin-block-end: -0.5px; border-radius: 999px; background: rgb(0 0 0 / 50%); }
 .creation-footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 4px; }
 .creation-next { width: 140px; min-height: 39px; border-radius: 20px; background: var(--color-brand); color: #fff; font-size: 15px; font-weight: 500; }
 :is(.order-page, .generation-page, .result-page) .creation-next { background: var(--color-creation); }
