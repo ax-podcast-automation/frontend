@@ -3,6 +3,8 @@ import { Link, Navigate } from 'react-router-dom'
 import { CreationStepper } from '../components/CreationStepper'
 import { PodcastPlayback } from '../components/PodcastPlayback'
 import { useCreation } from '../hooks/useCreation'
+import { useDeadline } from '../hooks/useDeadline'
+import { checkArtifact, PodcastRequestError, responseError } from '../services/podcastRequests'
 import { useGeneration } from '../hooks/useGeneration'
 import type { ApiGenerationJob } from '../types/generation.types'
 import '../creation.css'
@@ -18,64 +20,47 @@ function ResultDownload({ job, broadcastDate, format }: {
   format: 'MP3' | 'TXT'
 }) {
   const [downloading, setDownloading] = useState(false)
-  const [expired, setExpired] = useState(false)
+  const [serverExpired, setServerExpired] = useState(false)
+  const [retryAt, setRetryAt] = useState<number>()
+  const retryReady = useDeadline(retryAt)
   const [message, setMessage] = useState('')
   const request = useRef<AbortController | null>(null)
   const isAudio = format === 'MP3'
   const label = isAudio ? '오디오' : '대본'
   const fileLabel = isAudio ? '음성 파일' : '대본 파일'
-  const mimeType = isAudio ? 'audio/mpeg' : 'text/plain'
   const artifact = isAudio ? job.audio : job.script
   const expiresAt = artifact?.expiresAt
   const expiry = expiresAt ? Date.parse(expiresAt) : NaN
+  const deadlineReached = useDeadline(expiry)
+  const expired = deadlineReached || serverExpired
   const dateSuffix = broadcastDate ? '_' + broadcastDate.replaceAll('-', '') : ''
   const filename = isAudio ? 'podcast' + dateSuffix + '.mp3' : 'podcast_script' + dateSuffix + '.txt'
-
-  useEffect(() => {
-    if (!Number.isFinite(expiry)) return
-    const timer = setTimeout(() => setExpired(true), Math.max(0, expiry - Date.now()))
-    return () => clearTimeout(timer)
-  }, [expiry])
 
   useEffect(() => () => request.current?.abort(), [])
 
   async function download(url: string) {
-    if (request.current || expired) return
-    if (expiry <= Date.now()) {
-      setExpired(true)
-      return
-    }
+    if (request.current || expired || expiry <= Date.now() || (retryAt ?? 0) > Date.now()) return
     const controller = new AbortController()
     request.current = controller
     setDownloading(true)
     setMessage('')
     try {
-      const response = await fetch(url, { cache: 'no-store', credentials: 'include', signal: controller.signal })
-      if (response.status === 410) {
-        setExpired(true)
-        return
-      }
-      if (!response.ok || response.headers.get('Content-Type')?.split(';')[0].trim() !== mimeType) {
-        setMessage(response.status === 404 ? '다운로드할 ' + fileLabel + '을 찾을 수 없습니다.' : '다운로드에 실패했습니다. 다시 시도해 주세요.')
-        return
-      }
-      const blob = await response.blob()
-      if (!blob.size) {
-        setMessage(fileLabel + '이 비어 있습니다.')
-        return
-      }
-      if (controller.signal.aborted) return
+      await checkArtifact(url, isAudio ? 'audio' : 'script', controller.signal)
+      if (controller.signal.aborted || expiry <= Date.now()) return
 
-      const objectUrl = URL.createObjectURL(blob)
       const link = document.createElement('a')
-      link.href = objectUrl
+      link.href = url
       link.download = filename
       document.body.append(link)
       link.click()
       link.remove()
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-    } catch {
-      if (!controller.signal.aborted) setMessage('다운로드에 실패했습니다. 연결 상태를 확인해 주세요.')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (error instanceof PodcastRequestError) {
+        if (error.status === 410) setServerExpired(true)
+        setRetryAt(error.retryAt)
+      }
+      setMessage(responseError(error, '다운로드에 실패했습니다. 다시 시도해 주세요.'))
     } finally {
       request.current = null
       if (!controller.signal.aborted) setDownloading(false)
@@ -100,7 +85,7 @@ function ResultDownload({ job, broadcastDate, format }: {
       <button
         type="button"
         className="creation-next result-download"
-        disabled={!artifact?.url || expired || downloading}
+        disabled={!artifact?.url || expired || downloading || (!!retryAt && !retryReady)}
         onClick={() => { if (artifact?.url) void download(artifact.url) }}
       >
         {downloading ? '다운로드 중…' : label + ' 다운로드'}
