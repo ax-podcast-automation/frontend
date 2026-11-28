@@ -1,20 +1,15 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { NavLink, useMatch } from 'react-router-dom'
 import inactiveMic from '../../assets/figma/microphone.svg'
-import activeHome from '../../assets/figma/home/nav-home.svg'
-import activeHomeLine from '../../assets/figma/home/nav-line.svg'
-import articleEntryHome from '../../features/podcast/assets/article-entry/nav-home.svg'
-import articleEntryHomeLine from '../../features/podcast/assets/article-entry/nav-line.svg'
 import articleEntryMic from '../../features/podcast/assets/article-entry/nav-microphone.svg'
-import orderHome from '../../features/podcast/assets/nav-home-order.svg'
-import generationHome from '../../features/podcast/assets/nav-home-generation.svg'
+
+const homeIconPath = 'M6.528 13.872V8.976H9.792V13.872H13.872V7.344H16.32L8.16 0L0 7.344H2.448V13.872H6.528Z'
 
 export function Sidebar() {
   const isHome = !!useMatch('/')
-  const isArticleEntry = !!useMatch('/podcasts/new')
-  const isOrder = !!useMatch('/podcasts/new/order')
   const isCreation = !!useMatch('/podcasts/new/*')
-  const homeIcon = isHome ? activeHome : isOrder ? orderHome : isArticleEntry ? articleEntryHome : generationHome
+  const homeIconOutline = isHome ? '#172554' : '#000'
+  const homeIconClip = useId()
   const [menuOpen, setMenuOpen] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const closeMenu = () => setMenuOpen(false)
@@ -38,12 +33,12 @@ export function Sidebar() {
             if (menuOpen) toggleRef.current?.focus()
             closeMenu()
           }}>
-            <span className="home-icon">
-              <img className="figma-icon" src={homeIcon} alt="" />
-              <span className="home-icon-line">
-                <img className="figma-icon" src={isHome ? activeHomeLine : articleEntryHomeLine} alt="" />
-              </span>
-            </span>
+            <svg className="home-icon figma-icon" width="16.32" height="13.872" viewBox="0 0 16.32 13.872" preserveAspectRatio="none" aria-hidden="true">
+              <clipPath id={homeIconClip}><path d={homeIconPath} /></clipPath>
+              <path d={homeIconPath} fill={isHome ? homeIconOutline : '#F8F9FB'} />
+              <path d={homeIconPath} fill="none" stroke={homeIconOutline} strokeWidth="2" clipPath={`url(#${homeIconClip})`} />
+              <path d="M6 13.422h5" stroke={homeIconOutline} strokeWidth="0.9" />
+            </svg>
             <span>홈</span>
           </NavLink>
           <NavLink to="/podcasts/new" className="nav-item create-link" onClick={() => {
